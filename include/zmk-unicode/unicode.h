@@ -25,4 +25,5 @@ struct behavior_unicode_config_t {
 struct behavior_unicode_data_t {
     uint8_t mode;
     zmk_mod_flags_t mod_mask;
+    uc_cp_t previous_codepoint;
 };

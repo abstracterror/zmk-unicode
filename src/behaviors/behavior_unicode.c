@@ -106,6 +106,23 @@ void queue_key_tap(const struct zmk_behavior_binding_event *event,
     }
 }
 
+void queue_backspace_tap(const struct zmk_behavior_binding_event *event,
+                         struct zmk_behavior_binding *binding) {
+    struct behavior_unicode_data_t *data = &behavior_unicode_data;
+
+    // Temporarily mask *all* mods during backspace.
+    if (data->mod_mask != ALL_MODS) {
+        queue_mask_mods(event, binding, ALL_MODS);
+    }
+
+    queue_key_press(event, binding, BACKSPACE);
+    queue_key_release(event, binding, BACKSPACE);
+
+    if (data->mod_mask != ALL_MODS) {
+        queue_mask_mods(event, binding, data->mod_mask);
+    }
+}
+
 void unicode_input_start(const struct zmk_behavior_binding_event *event) {
     const struct behavior_unicode_config_t *cfg = &behavior_unicode_config;
     struct behavior_unicode_data_t *data = &behavior_unicode_data;
@@ -202,6 +219,120 @@ void unicode_input_sequence(const struct zmk_behavior_binding_event *event,
     }
 }
 
+void unicode_input(const struct zmk_behavior_binding_event *event,
+                   struct zmk_behavior_binding *binding,
+                   const uc_cp_t codepoint) {
+    struct behavior_unicode_data_t *data = &behavior_unicode_data;
+
+    unicode_input_start(event);
+    if (data->mode == UC_MODE_MACOS && codepoint > 0xFFFF) {
+        // macOS only takes code points beyond the BMP as UTF-16 surrogate pairs.
+        unicode_input_sequence(event, 0xD800 + ((codepoint - 0x10000) >> 10));
+        unicode_input_sequence(event, 0xDC00 + ((codepoint - 0x10000) & 0x3FF));
+    } else {
+        unicode_input_sequence(event, codepoint);
+    }
+    unicode_input_stop(event);
+    data->previous_codepoint = codepoint;
+}
+
+void shaw_jafl_process_variation_selector_1(const struct zmk_behavior_binding_event *event,
+                                            struct zmk_behavior_binding *binding) {
+    struct behavior_unicode_data_t *data = &behavior_unicode_data;
+
+    switch (data->previous_codepoint) {
+        case 0x10478:
+            queue_backspace_tap(event, binding);
+            unicode_input(event, binding, 0x1046D);
+            unicode_input(event, binding, 0x1046E);
+            break;
+        case 0x10479:
+            queue_backspace_tap(event, binding);
+            unicode_input(event, binding, 0x10477);
+            unicode_input(event, binding, 0x1046E);
+            break;
+        //  We omit decompositions of 𐑺 (0x1047A) and 𐑻 (0x1047B) here because
+        //  that would prevent the use of their Extended Shavian variations in
+        //  the Inter Alia font via VARIATION SELECTOR 1.
+        case 0x1047C:
+            queue_backspace_tap(event, binding);
+            unicode_input(event, binding, 0x10469);
+            unicode_input(event, binding, 0x1046E);
+            break;
+        case 0x1047D:
+            queue_backspace_tap(event, binding);
+            unicode_input(event, binding, 0x10466);
+            unicode_input(event, binding, 0x10469);
+            unicode_input(event, binding, 0x1046E);
+            break;
+        case 0x1047E:
+            queue_backspace_tap(event, binding);
+            unicode_input(event, binding, 0x10466);
+            unicode_input(event, binding, 0x10469);
+            break;
+         case 0x1047F:
+            queue_backspace_tap(event, binding);
+            unicode_input(event, binding, 0x10458);
+            unicode_input(event, binding, 0x10475);
+            break;
+        default:
+            unicode_input(event, binding, 0xFE00);
+            break;
+    }
+}
+
+void shaw_jafl_process_input(const struct zmk_behavior_binding_event *event,
+                                struct zmk_behavior_binding *binding,
+                                const uc_cp_t codepoint) {
+    if (codepoint == 0xFE00) {
+        shaw_jafl_process_variation_selector_1(event, binding);
+        return;
+    }
+
+    struct behavior_unicode_data_t *data = &behavior_unicode_data;
+    uc_cp_t replacement = 0;
+
+    if (codepoint == 0x2039 && data->previous_codepoint == 0x2039) {
+        replacement = 0x00AB;
+    } else if (codepoint == 0x203A && data->previous_codepoint == 0x203A) {
+        replacement = 0x00BB;
+    } else if (codepoint == 0x10469 && !(zmk_hid_get_explicit_mods() & (MOD_LSFT|MOD_RSFT))) {
+        if (data->previous_codepoint == 0x10466) {
+            replacement = 0x1047E;
+        }
+    } else if (codepoint == 0x10475 && data->previous_codepoint == 0x10458) {
+        replacement = 0x1047F;
+   } else if (codepoint == 0x1046E && !(zmk_hid_get_explicit_mods() & (MOD_LSFT|MOD_RSFT))) {
+        switch (data->previous_codepoint) {
+            case 0x10469:
+                replacement = 0x1047C;
+                break;
+             case 0x1046D:
+                replacement = 0x10478;
+                break;
+            case 0x10471:
+                replacement = 0x1047A;
+                break;
+             case 0x10473:
+                replacement = 0x1047B;
+                break;
+             case 0x10477:
+                replacement = 0x10479;
+                break;
+             case 0x1047E:
+                replacement = 0x1047D;
+                break;
+        }
+    }
+
+    if (replacement == 0) {
+        unicode_input(event, binding, codepoint);
+    } else {
+        queue_backspace_tap(event, binding);
+        unicode_input(event, binding, replacement);
+    }
+}
+
 void unicode_process_input(const struct zmk_behavior_binding_event *event,
                            const uc_cp_t codepoint) {
     const struct behavior_unicode_config_t *cfg = &behavior_unicode_config;
@@ -233,16 +364,11 @@ void unicode_process_input(const struct zmk_behavior_binding_event *event,
 
     LOG_DBG("input_mode %d codepoint 0x%06x masked_mods 0x%02X", data->mode, codepoint,
             data->mod_mask);
+
     queue_mask_mods(event, &binding, data->mod_mask);
-    unicode_input_start(event);
-    if (data->mode == UC_MODE_MACOS && codepoint > 0xFFFF) {
-        // macOS only takes code points beyond the BMP as UTF-16 surrogate pairs.
-        unicode_input_sequence(event, 0xD800 + ((codepoint - 0x10000) >> 10));
-        unicode_input_sequence(event, 0xDC00 + ((codepoint - 0x10000) & 0x3FF));
-    } else {
-        unicode_input_sequence(event, codepoint);
-    }
-    unicode_input_stop(event);
+
+    shaw_jafl_process_input(event, &binding, codepoint);
+
     queue_mask_mods(event, &binding, 0x00);
 }
 
