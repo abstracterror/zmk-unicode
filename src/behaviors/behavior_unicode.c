@@ -16,6 +16,42 @@
 
 #include <zmk-unicode/unicode.h>
 
+// punctuation
+#define UC_CP_LPDAQM 0x00AB  // « = ‹+‹
+#define UC_CP_RPDAQM 0x00BB  // » = ›+›
+#define UC_CP_SLPAQM 0x2039  // ‹
+#define UC_CP_SRPAQM 0x203A  // ›
+
+// variation selectors
+#define UC_CP_VS_1   0xFE00  // VS 1
+
+// letters with variant forms in some Shavian fonts
+#define UC_CP_KICK   0x10452 // 𐑒 (VS 1 → loCH)
+#define UC_CP_GAG    0x1045C // 𐑜 (VS 1 → arGH)
+#define UC_CP_WOE    0x10462 // 𐑢 (VS 1 → WHich)
+#define UC_CP_LOLL   0x10464 // 𐑤 (VS 1 → LLan)
+
+// components of the compound Shavian letters
+#define UC_CP_YEA    0x10458 // 𐑘
+#define UC_CP_IF     0x10466 // 𐑦
+#define UC_CP_ADO    0x10469 // 𐑩
+#define UC_CP_AH     0x1046D // 𐑭
+#define UC_CP_ROAR   0x1046E // 𐑮
+#define UC_CP_AGE    0x10471 // 𐑱
+#define UC_CP_UP     0x10473 // 𐑳
+#define UC_CP_OOZE   0x10475 // 𐑵
+#define UC_CP_AWE    0x10477 // 𐑷
+
+// the compound Shavian letters
+#define UC_CP_ARE    0x10478 // 𐑸 = 𐑭+𐑮
+#define UC_CP_OR     0x10479 // 𐑹 = 𐑷+𐑮
+#define UC_CP_AIR    0x1047A // 𐑺 = 𐑱+𐑮 (VS 1 → OEUvre)
+#define UC_CP_ERR    0x1047B // 𐑻 = 𐑳+𐑮 (VS 1 → yEAH)
+#define UC_CP_ARRAY  0x1047C // 𐑼 = 𐑩+𐑮
+#define UC_CP_EAR    0x1047D // 𐑽 = 𐑾+𐑮 (= 𐑦+𐑩+𐑮)
+#define UC_CP_IAN    0x1047E // 𐑾 = 𐑦+𐑩
+#define UC_CP_YEW    0x1047F // 𐑿 = 𐑘+𐑵
+
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 #if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
@@ -240,51 +276,61 @@ void shaw_jafl_process_variation_selector_1(const struct zmk_behavior_binding_ev
                                             struct zmk_behavior_binding *binding) {
     struct behavior_unicode_data_t *data = &behavior_unicode_data;
 
+    // If the last codepoint entered was a compound Shavian letter (other
+    // than air or err), then replace it with its component letters.
     switch (data->previous_codepoint) {
-        case 0x10478:
+        case UC_CP_ARE:
             queue_backspace_tap(event, binding);
-            unicode_input(event, binding, 0x1046D);
-            unicode_input(event, binding, 0x1046E);
+            unicode_input(event, binding, UC_CP_AH);
+            unicode_input(event, binding, UC_CP_ROAR);
             break;
-        case 0x10479:
+        case UC_CP_OR:
             queue_backspace_tap(event, binding);
-            unicode_input(event, binding, 0x10477);
-            unicode_input(event, binding, 0x1046E);
+            unicode_input(event, binding, UC_CP_AWE);
+            unicode_input(event, binding, UC_CP_ROAR);
             break;
-        //  We omit decompositions of 𐑺 (0x1047A) and 𐑻 (0x1047B) here because
-        //  that would prevent the use of their Extended Shavian variations in
-        //  the Inter Alia font via VARIATION SELECTOR 1.
-        case 0x1047C:
+        case UC_CP_ARRAY:
             queue_backspace_tap(event, binding);
-            unicode_input(event, binding, 0x10469);
-            unicode_input(event, binding, 0x1046E);
+            unicode_input(event, binding, UC_CP_ADO);
+            unicode_input(event, binding, UC_CP_ROAR);
             break;
-        case 0x1047D:
+        case UC_CP_EAR:
             queue_backspace_tap(event, binding);
-            unicode_input(event, binding, 0x10466);
-            unicode_input(event, binding, 0x10469);
-            unicode_input(event, binding, 0x1046E);
+            unicode_input(event, binding, UC_CP_IF);
+            unicode_input(event, binding, UC_CP_ADO);
+            unicode_input(event, binding, UC_CP_ROAR);
             break;
-        case 0x1047E:
+        case UC_CP_IAN:
             queue_backspace_tap(event, binding);
-            unicode_input(event, binding, 0x10466);
-            unicode_input(event, binding, 0x10469);
+            unicode_input(event, binding, UC_CP_IF);
+            unicode_input(event, binding, UC_CP_ADO);
             break;
-         case 0x1047F:
+        case UC_CP_YEW:
             queue_backspace_tap(event, binding);
-            unicode_input(event, binding, 0x10458);
-            unicode_input(event, binding, 0x10475);
+            unicode_input(event, binding, UC_CP_YEA);
+            unicode_input(event, binding, UC_CP_OOZE);
+            break;
+        case UC_CP_KICK:
+        case UC_CP_GAG:
+        case UC_CP_WOE:
+        case UC_CP_LOLL:
+        case UC_CP_AIR:
+        case UC_CP_ERR:
+            // In certain fonts this modifies the appearance of the preceding
+            // character, giving access to the six Extended Shavian glyphs,
+            // which are not in Unicode.
+            unicode_input(event, binding, UC_CP_VS_1);
             break;
         default:
-            unicode_input(event, binding, 0xFE00);
+            // Do nothing, to avoid inserting unintended variation selectors.
             break;
     }
 }
 
 void shaw_jafl_process_input(const struct zmk_behavior_binding_event *event,
-                                struct zmk_behavior_binding *binding,
-                                const uc_cp_t codepoint) {
-    if (codepoint == 0xFE00) {
+                             struct zmk_behavior_binding *binding,
+                             const uc_cp_t codepoint) {
+    if (codepoint == UC_CP_VS_1) {
         shaw_jafl_process_variation_selector_1(event, binding);
         return;
     }
@@ -292,40 +338,41 @@ void shaw_jafl_process_input(const struct zmk_behavior_binding_event *event,
     struct behavior_unicode_data_t *data = &behavior_unicode_data;
     uc_cp_t replacement = 0;
 
-    if (codepoint == 0x2039 && data->previous_codepoint == 0x2039) {
-        replacement = 0x00AB;
-    } else if (codepoint == 0x203A && data->previous_codepoint == 0x203A) {
-        replacement = 0x00BB;
-    } else if (codepoint == 0x10469 && !(zmk_hid_get_explicit_mods() & (MOD_LSFT|MOD_RSFT))) {
-        if (data->previous_codepoint == 0x10466) {
-            replacement = 0x1047E;
+    if (codepoint == UC_CP_SLPAQM && data->previous_codepoint == UC_CP_SLPAQM) {
+        replacement = UC_CP_LPDAQM;
+    } else if (codepoint == UC_CP_SRPAQM && data->previous_codepoint == UC_CP_SRPAQM) {
+        replacement = UC_CP_RPDAQM;
+    } else if (codepoint == UC_CP_ADO && !(zmk_hid_get_explicit_mods() & (MOD_LSFT|MOD_RSFT))) {
+        if (data->previous_codepoint == UC_CP_IF) {
+            replacement = UC_CP_IAN;
         }
-    } else if (codepoint == 0x10475 && data->previous_codepoint == 0x10458) {
-        replacement = 0x1047F;
-   } else if (codepoint == 0x1046E && !(zmk_hid_get_explicit_mods() & (MOD_LSFT|MOD_RSFT))) {
+    } else if (codepoint == UC_CP_OOZE && data->previous_codepoint == UC_CP_YEA) {
+        replacement = UC_CP_YEW;
+   } else if (codepoint == UC_CP_ROAR && !(zmk_hid_get_explicit_mods() & (MOD_LSFT|MOD_RSFT))) {
         switch (data->previous_codepoint) {
-            case 0x10469:
-                replacement = 0x1047C;
+            case UC_CP_ADO:
+                replacement = UC_CP_ARRAY;
                 break;
-             case 0x1046D:
-                replacement = 0x10478;
+             case UC_CP_AH:
+                replacement = UC_CP_ARE;
                 break;
-            case 0x10471:
-                replacement = 0x1047A;
+            case UC_CP_AGE:
+                replacement = UC_CP_AIR;
                 break;
-             case 0x10473:
-                replacement = 0x1047B;
+             case UC_CP_UP:
+                replacement = UC_CP_ERR;
                 break;
-             case 0x10477:
-                replacement = 0x10479;
+             case UC_CP_AWE:
+                replacement = UC_CP_OR;
                 break;
-             case 0x1047E:
-                replacement = 0x1047D;
+             case UC_CP_IAN:
+                replacement = UC_CP_EAR;
                 break;
         }
     }
 
     if (replacement == 0) {
+        // enter the character as typed
         unicode_input(event, binding, codepoint);
     } else {
         queue_backspace_tap(event, binding);
